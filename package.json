@@ -1,8 +1,8 @@
 {
   "name": "gib-earsiv",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "GİB e-Arşiv/e-Fatura client for Node.js",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "type": "module",
   "engines": {
     "node": "^24.24.0"
@@ -29,8 +29,5 @@
   "devDependencies": {
     "@types/node": "^22.15.30",
     "typescript": "7.0.2"
-  },
-  "dependencies": {
-    "gib-earsiv": "file:gib-earsiv-1.0.0.tgz"
   }
 }

@@ -10,6 +10,7 @@ Bu paket resmî bir GİB ürünü değildir. Portal protokolü değişebilir. Ot
 - [API başvurusu](#api-basvurusu)
 - [Model ve vergi referansı](#model-ve-vergi-referansi)
 - [Tam API ve model yöntemleri](#tam-api-ve-model-yontemleri)
+- [GİB yanıt alanları](#gib-yanit-alanlari)
 - [Hata ve güvenli işlem davranışı](#hata-ve-guvenli-islem-davranisi)
 
 <a id="kurulum"></a>
@@ -481,14 +482,122 @@ Makbuz modellerinde `addItem()`, `getItems(toExport?)`, `mapItems()`, `getTaxes(
 
 `Tax` kodları: `BankaMuameleleri=0021`, `KKDFKesintisi=0061`, `OTV1Liste=0071`, `OTV2Liste=9077`, `OTV3Liste=0073`, `OTV4Liste=0074`, `OTV3AListe=0075`, `OTV3BListe=0076`, `OTV3CListe=0077`, `Damga=1047`, `Damga5035=1048`, `OzelIletisim=4080`, `OzelIletisim5035=4081`, `KDVTevkifat=9015`, `BSMV4961=9021`, `BorsaTescil=8001`, `EnerjiFonu=8002`, `ElkHavagazTuketim=4071`, `TRTPayi=8004`, `ElkTuketim=8005`, `TKKullanim=8006`, `TKRuhsat=8007`, `CevreTemizlik=8008`, `GVStopaj=0003`, `KVStopaj=0011`, `MeraFonu=9040`, `OTV1ListeTevkifat=4171`, `BelOdHalRusum=9944`, `Konaklama=0059`, `SGKPrim=SGK_PRIM`.
 
+Enumları şu alanlarda seçin: `DocumentType` istemci için belge ailesini; `InvoiceType` fatura işlem türünü; `Type` e-Arşiv belge grubunu; `Currency` ve `Unit` fatura/satır kodlarını; `Tax` satıra eklenecek vergi kodunu; `ObjectionMethod` itiraz yöntemini belirtir. Kodlar aşağıda kaynakta tanımlandığı haliyle verilmiştir; vergi oranı/uygunluk önerisi değildir.
+
+```ts
+enum DocumentType {
+  Invoice = 'FATURA', SelfEmployedReceipt = 'SERBEST MESLEK MAKBUZU',
+  ProducerReceipt = 'MÜSTAHSİL MAKBUZU',
+}
+enum InvoiceType {
+  Satis = 'SATIS', Iade = 'IADE', Tevkifat = 'TEVKIFAT', Istisna = 'ISTISNA',
+  OzelMatrah = 'OZELMATRAH', IhracKayitli = 'IHRACKAYITLI', KonaklamaVergisi = 'KONAKLAMAVERGISI',
+}
+enum Type { eArsivFatura = '5000/30000', eArsivDiger = 'Buyuk' }
+enum ObjectionMethod { Kep = 'KEP', Noter = 'NOTER', Taahhutlu = 'TAAHHUTLU', Telgraf = 'TELGRAF' }
+```
+
+`Currency` üye adı ve wire değeri aynıdır; eksiksiz üye listesi bir üstte verilmiştir. `Unit` için üye → wire değeri:
+
+| Üye | Wire değeri | Üye | Wire değeri | Üye | Wire değeri |
+| --- | --- | --- | --- | --- | --- |
+| `Gun` | `DAY` | `Ay` | `MON` | `Yil` | `ANN` |
+| `Saat` | `HUR` | `Dk` | `D61` | `Sn` | `D62` |
+| `Adet` | `C62` | `Pk` | `PA` | `Kutu` | `BX` |
+| `Mgm` | `MGM` | `Grm` | `GRM` | `Kgm` | `KGM` |
+| `Ltr` | `LTR` | `Ton` | `TNE` | `Nt` | `NT` |
+| `Gt` | `GT` | `Mmt` | `MMT` | `Cmt` | `CMT` |
+| `Mtr` | `MTR` | `Ktm` | `KTM` | `Mlt` | `MLT` |
+| `Mm3` | `MMQ` | `Cm2` | `CMK` | `Cmq` | `CMQ` |
+| `M2` | `MTK` | `M3` | `MTQ` | `Kjo` | `KJO` |
+| `Clt` | `CLT` | `Ct` | `CT` | `Kwh` | `KWH` |
+| `Mwh` | `MWH` | `Cct` | `CCT` | `Gkj` | `D30` |
+| `Klt` | `D40` | `Lpa` | `LPA` | `Kgm2` | `B32` |
+| `Ncl` | `NCL` | `Pr` | `PR` | `Kmt` | `R9` |
+| `Set` | `SET` | `T3` | `T3` | `Scm` | `Q37` |
+| `Ncm` | `Q39` | `Mmbtu` | `J39` | `Cm3` | `G52` |
+| `Dzn` | `DZN` | `Dm2` | `DMK` | `Dmt` | `DMT` |
+| `Har` | `HAR` | `Lm` | `LM` | | |
+
+`Tax` üye adı → wire değerleri [Tax kodları tablosunda](#model-ve-vergi-referansi) tam listelenmiştir. Sınıflandırma fonksiyonları yalnız boolean döndürür; iş kuralı veya vergi danışmanlığı yapmaz.
+
+```ts
+import {
+  Currency, DocumentType, InvoiceType, ObjectionMethod, Tax, Type, Unit, Gib,
+  currencyAlias, getTaxCodes, getTaxRate, hasVat, invoiceTypeAlias,
+  invoiceTypeReasons, isStoppageTax, isWithholdingTax, taxAlias, typeAlias, unitAlias,
+} from 'gib-earsiv';
+
+const receiptType: DocumentType = DocumentType.ProducerReceipt;
+const invoiceType: InvoiceType = InvoiceType.Iade;
+const currency: Currency = Currency.TRY;
+const unit: Unit = Unit.Kgm;
+const tax: Tax = Tax.KDVTevkifat;
+const objection: ObjectionMethod = ObjectionMethod.Kep;
+
+invoiceTypeAlias(invoiceType); // Yerelleştirilmiş etiket
+currencyAlias(currency); unitAlias(unit); taxAlias(tax); typeAlias(Type.eArsivFatura);
+getTaxCodes(tax);             // { [kod]: { rate, name } } tablosunun kopyası
+getTaxRate(tax, 601);         // Bulunan tanımlı oran veya false
+invoiceTypeReasons(InvoiceType.OzelMatrah); // Sınıfın tanımlı neden kodları
+isStoppageTax(tax); isWithholdingTax(tax); hasVat(tax); // Salt boolean sınıflandırma
+new Gib({ documentType: receiptType });
+```
+
 <a id="tam-api-ve-model-yontemleri"></a>
 ## Tam API ve model yöntemleri
 
 Bu bölüm paket kökünden dışa aktarılan sınıfların tüm genel yöntemlerini gruplar. İmzalar TypeScript bildirimleriyle eşleşir; `this` döndüren yöntemler zincirleme kullanıma uygundur. Tarih alanları `GG/AA/YYYY`, saat alanları `HH:mm:ss` biçimindedir. Portal yanıtları GİB alan adlarıyla döner; liste ve profil türleri bilinmeyen portal alanlarını korumak için `Record<string, unknown>` kullanır.
 
+Model import durum bayrakları (`isImported*`) örneğe özel değildir; model sınıfı/constructor'ı başına tutulur. Aynı model sınıfından bir örneği import etmek, aynı sınıfın diğer örneklerinde de bu durum yardımcılarının sonucunu etkileyebilir.
+
 ### `Gib` / `GibClient`
 
 `Gib` ve `GibClient` aynı sınıfın adlarıdır. Örnek başına ayrı token/çerez/kimlik bilgisi tutar. `documentType` seçimi belge oluşturma, silme, indirme ve liste filtrelerini etkiler; fatura varsayılandır.
+
+```ts
+class GibClient {
+  constructor(options?: { fetch?: FetchLike; documentType?: DocumentType; testMode?: boolean } | DocumentType);
+  getGateway(path: 'esign' | 'login' | 'dispatch' | 'download'): string;
+  setTestMode(): this; testMode(): this;
+  setCredentials(username?: string | null, password?: string | null): this;
+  getCredentials(): { username: string | null; password: string | null };
+  setToken(token?: string | null): this; getToken(): string;
+  getTestCredentials(): Promise<{ username: string; password: '1' }>;
+  setTestCredentials(username?: string, password?: string): Promise<this>;
+  login(username?: string, password?: string): Promise<this>; logout(): Promise<boolean>;
+  setParams(command: string | [string, string], payload?: Record<string, unknown>): Record<string, string>;
+  getPhoneNumber(): Promise<string | null>;
+  getUserData(): Promise<Record<string, unknown>>;
+  updateUserData(user: UserDataModel | Record<string, unknown>): Promise<boolean>;
+  getRecipientData(id: string): Promise<Record<string, unknown>>;
+  startSmsVerification(): Promise<string | null>;
+  completeSmsVerification(code: string, operationId: string, documents: string[]): Promise<boolean>;
+  createDraft(model: DraftModel | Record<string, unknown>): Promise<boolean>;
+  deleteDraft(documents: string[], reason?: string): Promise<boolean>;
+  getDocument(uuid: string): Promise<Record<string, unknown>>;
+  getLastDocument(fromModifier?: string, recipientId?: string): Promise<Record<string, unknown>>;
+  getHtml(uuid: string, signed?: boolean): Promise<unknown>;
+  getDownloadURL(uuid: string, signed?: boolean): string;
+  saveToDisk(uuid: string, dirName?: string, fileName?: string): Promise<string>;
+  getAll(startDate: string, endDate: string): Promise<any[]>;
+  getAllIssuedToMe(startDate: string, endDate: string, hourlySearch?: string): Promise<any[]>;
+  getRequests(startDate: string, endDate: string): Promise<any[]>;
+  cancellationRequest(uuid: string, explanation: string): Promise<string>;
+  objectionRequest(uuid: string, objectionMethod: string, documentId: string, documentDate: string, explanation: string): Promise<string>;
+  selectColumn(column: string, key?: string): this; mapColumn(data: any[]): any[];
+  setLimit(limit?: number, offset?: number): this;
+  sortAsc(): this; sortDesc(): this;
+  onlySigned(): this; onlyUnsigned(): this; onlyDeleted(): this; onlyCurrent(): this;
+  onlyInvoice(): this; onlyProducerReceipt(): this; onlySelfEmployedReceipt(): this;
+  findRecipientName(value: string): this; findRecipientId(value: string): this;
+  findDocumentId(value: string): this; findEttn(value: string): this;
+  rowCount(): number; lastId(): string;
+}
+export { GibClient as Gib };
+```
+
+Sınıfta bunun dışında kullanıcıya açık durum alanı yoktur; token, çerezler, yönlendirme ve filtre durumu özel örnek alanlarıdır.
 
 | İmza | Dönüş ve davranış |
 | --- | --- |
@@ -578,6 +687,44 @@ Taşıma işlevi `RequestInfo | URL` ve `RequestInit` uyumlu olmalı ve `Respons
 
 `InvoiceItem`, `InvoiceItemModel`'in kısa adıdır. Kurucu `new InvoiceItem({ malHizmet, miktar, birimFiyat, kdvOrani, ... })` kullanır. Dört alan zorunludur. Varsayılanlar: `birim=Unit.Adet`, `iskontoOrani=0`, `iskontoTipi='İskonto'`, `iskontoNedeni=''`, tevkifat/özel matrah kodları ve tutarları `0`, `gtip=''`. KDV oranları `0, 1, 8, 10, 18, 20`; iskonto tipi `İskonto` veya `Arttırım` olmalıdır, aksi halde `RangeError` oluşur. `fiyat`, iskonto, satır tutarı ve KDV belirtilmemişse hesaplanır.
 
+`miktar` ile `birimFiyat` satır fiyatını oluşturur. `iskontoTipi='İskonto'` olduğunda `iskontoOrani` fiyatı düşürür; `'Arttırım'` olduğunda ekler. `kdvTutari`, satır matrahı ile KDV oranından hesaplanır. `taxes` içindeki özel vergiler `TaxLine` alanlarını taşır; `prepare(fatura)` tevkifat kodu, özel matrah nedeni ve istisna GTİP'ini fatura türüne göre denetler.
+
+```ts
+type InvoiceItemInput = Partial<InvoiceItemModel> & Pick<
+  InvoiceItemModel, 'malHizmet' | 'miktar' | 'birimFiyat' | 'kdvOrani'
+>;
+class InvoiceItemModel {
+  malHizmet: string; miktar: number; birim: Unit; birimFiyat: number; kdvOrani: number;
+  iskontoOrani: number; iskontoTipi: string; iskontoNedeni: string;
+  fiyat: number; iskontoTutari: number; malHizmetTutari: number; kdvTutari: number;
+  tevkifatKodu: number; ozelMatrahNedeni: number; ozelMatrahTutari: number; gtip: string;
+  taxes: TaxLine[];
+  constructor(input: InvoiceItemInput);
+  static get isImported(): boolean; static set isImported(value: boolean);
+  static get isImportedDirty(): boolean; static set isImportedDirty(value: boolean);
+  static get isImportedSafe(): boolean; static set isImportedSafe(value: boolean);
+  isImported(): boolean; isImportedDirty(): boolean; isImportedClean(): boolean;
+  isImportedFromModel(): boolean; isImportedSafe(): boolean;
+  static modelMap(input: Record<string, unknown>): Record<string, unknown>;
+  static new(input: InvoiceItemInput | Record<string, unknown>): InvoiceItemModel;
+  static import(input: Record<string, any>): InvoiceItemModel;
+  static importFromApi(input: Record<string, any>): InvoiceItemModel;
+  getTaxes(): TaxLine[];
+  addTax(tax: Tax | string, rate: number, amount?: number, vat?: number): this;
+  addTaxFromArray(taxes: Array<{ tax: Tax | string; rate: number; amount?: number; vat?: number }> | { tax: Tax | string; rate: number; amount?: number; vat?: number }): this;
+  totalTaxAmount(filter?: (tax: TaxLine, index: number) => boolean): number;
+  totalTaxVat(filter?: (tax: TaxLine, index: number) => boolean): number;
+  prepare(parent: InvoiceModel): this;
+  get subtotal(): number;
+  getTotals(): Record<string, number>;
+  toArray(): Record<string, unknown>;
+  export(): Record<string, unknown>;
+  each(callback: (value: unknown, key: string, model: this) => void): this;
+  map(callback: (value: unknown, key: string, model: this) => unknown): this;
+}
+class InvoiceItem extends InvoiceItemModel {}
+```
+
 | Yöntem | Davranış |
 | --- | --- |
 | `static new(input): InvoiceItemModel` | Yeni satır oluşturur; constructor alanları ve doğrulamaları geçerlidir. |
@@ -598,6 +745,44 @@ Taşıma işlevi `RequestInfo | URL` ve `RequestInit` uyumlu olmalı ve `Respons
 #### `InvoiceModel` / `Invoice`
 
 `Invoice`, `InvoiceModel`'in kısa adıdır. `new Invoice(vknTckn, fields = {})` kurucusunda `tarih` bugünün yerel `GG/AA/YYYY` biçimi, `saat` yerel saat, `paraBirimi=Currency.TRY`, `hangiTip=Type.eArsivFatura`, `dovizKuru=0`, `faturaTipi=InvoiceType.Satis`, `uuid`/`belgeNumarasi` boş, satırlar ve iade referansları boş başlar. TRY dışı para biriminde sıfır olmayan kur gereklidir; değilse `InvalidArgumentError` oluşur. Başlıkta modelin tanımadığı GİB alanları `fields` içinde korunur.
+
+Toplam özellikleri satırlardan hesaplanır: `matrah` indirim/artırım sonrası matrah toplamıdır; `malHizmetToplamTutari` satırların indirimsiz `fiyat` toplamıdır; `toplamIskonto` indirim ve artırımlar arasındaki mutlak farktır; `vergilerToplami` KDV ile stopaj sınıfında olmayan ek vergi tutarlarını toplar; `vergilerDahilToplamTutar` matrah ve vergilerin toplamıdır; `odenecekTutar` stopaj/tevkifatları düşer. `getTotals()` bu tutarları kayıt olarak verir. `fields` serbest GİB başlık alanlarını saklar; `setNote()` notu `fields.not` içine yazar.
+
+```ts
+class InvoiceModel implements DraftModel {
+  vknTckn: string; fields: Record<string, unknown>;
+  uuid: string; belgeNumarasi: string; tarih: string; saat: string;
+  paraBirimi: Currency; hangiTip: Type; dovizKuru: number; faturaTipi: InvoiceType;
+  malHizmetListe: InvoiceItemModel[]; iadeListe: InvoiceReturnItemModel[];
+  constructor(vknTckn: string, fields?: Record<string, unknown>);
+  static new(vknTckn: string, fields?: Record<string, unknown>): InvoiceModel;
+  static import(data: Record<string, any>): InvoiceModel;
+  static importFromApi(data: Record<string, any>): InvoiceModel;
+  static modelMap(input: Record<string, unknown>): Record<string, unknown>;
+  static get isImported(): boolean; static set isImported(value: boolean);
+  static get isImportedDirty(): boolean; static set isImportedDirty(value: boolean);
+  static get isImportedSafe(): boolean; static set isImportedSafe(value: boolean);
+  isImported(): boolean; isImportedDirty(): boolean; isImportedClean(): boolean;
+  isImportedFromModel(): boolean; isImportedSafe(): boolean;
+  addItem(...items: InvoiceItemModel[]): this;
+  getItems(toExport?: boolean): Array<InvoiceItemModel | Record<string, unknown>>;
+  mapItems(mapper: (invoice: InvoiceModel, item: InvoiceItemModel, index: number) => InvoiceItemModel): this;
+  getTaxes(): TaxLine[];
+  addReturnItem(...items: InvoiceReturnItemModel[]): this;
+  getReturnItems(): InvoiceReturnItemModel[];
+  setNote(note: string): this;
+  getUuid(): string; setUuid(uuid: string): this;
+  get matrah(): number; get hesaplananKdv(): number; get malHizmetToplamTutari(): number;
+  get toplamIskonto(): number; get vergilerToplami(): number;
+  get vergilerDahilToplamTutar(): number; get odenecekTutar(): number;
+  getPaymentTotal(): number; getTotals(): Record<string, number>;
+  toArray(): Record<string, unknown>; export(): Record<string, unknown>;
+  each(callback: (value: unknown, key: string, model: this) => void): this;
+  eachWith<T>(data: Iterable<T>, callback: (model: this, value: T, index: number) => void): this;
+  map(callback: (value: unknown, key: string, model: this) => unknown): this;
+}
+class Invoice extends InvoiceModel {}
+```
 
 | Yöntem/özellik | Davranış |
 | --- | --- |
@@ -620,9 +805,27 @@ Taşıma işlevi `RequestInfo | URL` ve `RequestInit` uyumlu olmalı ve `Respons
 
 `InvoiceReturnItemModel` kurucusu `new InvoiceReturnItemModel(faturaNo, duzenlenmeTarihi)` GİB fatura numarasını ve tarihi denetler. `static new({ faturaNo, duzenlenmeTarihi } | [faturaNo, duzenlenmeTarihi])` iki giriş biçimini kabul eder; `toArray()` iki alanlı nesne verir.
 
+```ts
+class InvoiceReturnItemModel {
+  faturaNo: string; duzenlenmeTarihi: string;
+  constructor(faturaNo: string, duzenlenmeTarihi: string);
+  static new(input: Record<string, string> | [string, string]): InvoiceReturnItemModel;
+  toArray(): Record<string, string>;
+}
+```
+
+İade faturasında kullanımı:
+
+```ts
+const creditNote = new Invoice('1234567890', { faturaTipi: InvoiceType.Iade });
+creditNote.addReturnItem(new InvoiceReturnItemModel('GIB2026000000001', '01/10/2026'));
+```
+
 ### Makbuz sınıfları
 
 `ProducerReceiptModel` (müstahsil) ve `SelfEmployedReceiptModel` (serbest meslek), `fields = {}` alan, tarih/saat/UUID ve satır listesi başlatan ortak makbuz modelinin yöntemlerini miras alır. Tarih ve saat belirtilmezse yerel zaman kullanılır. Ortak yöntemler:
+
+Her belge için ona ait satır sınıfını kullanın: `ProducerReceiptModel` yalnız `ProducerReceiptItemModel`, `SelfEmployedReceiptModel` yalnız `SelfEmployedReceiptItemModel` satırlarını bekler. Kurucuya başlık alanları geçilir; `vknTckn` `fields.vknTckn`'den, tarih/saat ise verilen alanlardan alınır. `uuid` boş başlar. İçe aktarılmış belge verisindeki satırlar da ilgili satır modeline çevrilir.
 
 | Yöntem | Davranış |
 | --- | --- |
@@ -639,15 +842,159 @@ Taşıma işlevi `RequestInfo | URL` ve `RequestInit` uyumlu olmalı ve `Respons
 
 `ProducerReceiptModel` ayrıca `malHizmetToplamTutari`, `odenecekTutar`, `getPaymentTotal()` ve `getTotals()` sağlar. Dışa aktarımda `mustahsilTable`/teslim tarihi alanlarını üretir. `ProducerReceiptItemModel(malHizmet, miktar, birim, birimFiyat, gvStopajOrani)` satır tutarı ve stopajı hesaplar; `addTax`, `addTaxFromArray`, `getTaxes`, `totalTaxAmount`, `totalTaxVat`, `getTotals`, `prepare`, `toArray`, `export`, `static new/import/importFromApi/modelMap` yöntemlerini sunar. `prepare(parent)` üst tipe özgü ek doğrulama yapmaz.
 
+Müstahsil satırının `malHizmetTutari` alanı miktar × birim fiyat, `gvStopajTutari` ise bu tutarın stopaj oranıdır. Makbuz `malHizmetToplamTutari` satır tutarlarını toplar; `odenecekTutar` eklenmiş vergi tutarlarını düşer. `getTotals()` `malHizmetToplamTutari`, `vergilerDahilToplamTutar`, `odenecekTutar` anahtarlarını verir.
+
+```ts
+class ProducerReceiptItemModel {
+  malHizmet: string; miktar: number; birim: Unit; birimFiyat: number; gvStopajOrani: number;
+  readonly malHizmetTutari: number; readonly gvStopajTutari: number;
+  constructor(malHizmet: string, miktar: number, birim: Unit, birimFiyat: number, gvStopajOrani: number);
+  static new(input: Record<string, any>): ProducerReceiptItemModel;
+  static import(input: Record<string, any>): ProducerReceiptItemModel;
+  static importFromApi(input: Record<string, any>): ProducerReceiptItemModel;
+  static modelMap(input: Record<string, unknown>): Record<string, unknown>;
+  static get isImported(): boolean; static set isImported(value: boolean);
+  static get isImportedDirty(): boolean; static set isImportedDirty(value: boolean);
+  static get isImportedSafe(): boolean; static set isImportedSafe(value: boolean);
+  isImported(): boolean; isImportedDirty(): boolean; isImportedClean(): boolean;
+  isImportedFromModel(): boolean; isImportedSafe(): boolean;
+  toArray(): Record<string, unknown>; export(): Record<string, unknown>;
+  addTax(tax: Tax | string, rate: number, amount?: number): this;
+  addTaxFromArray(taxes: Array<{ tax: Tax | string; rate: number; amount?: number }> | { tax: Tax | string; rate: number; amount?: number }): this;
+  getTaxes(): TaxLine[];
+  totalTaxAmount(filter?: (tax: TaxLine, index: number) => boolean): number;
+  totalTaxVat(filter?: (tax: TaxLine, index: number) => boolean): number;
+  prepare(parent: ProducerReceiptModel): this;
+  getTotals(): Record<string, number>;
+}
+```
+
+`ProducerReceiptModel`'in üyeleri (ortak makbuz üyeleri dahil):
+
+```ts
+class ProducerReceiptModel {
+  fields: Record<string, unknown>; uuid: string; tarih: string; saat: string;
+  items: Array<{ export(): Record<string, unknown> }>;
+  malHizmetListe: Array<{ export(): Record<string, unknown> }>;
+  constructor(fields?: Record<string, unknown>);
+  static new(fields?: Record<string, unknown>): ProducerReceiptModel;
+  static import(fields: Record<string, unknown>): ProducerReceiptModel;
+  static importFromApi(fields: Record<string, unknown>): ProducerReceiptModel;
+  static modelMap(input: Record<string, unknown>): Record<string, unknown>;
+  static get isImported(): boolean; static set isImported(value: boolean);
+  static get isImportedDirty(): boolean; static set isImportedDirty(value: boolean);
+  static get isImportedSafe(): boolean; static set isImportedSafe(value: boolean);
+  isImported(): boolean; isImportedDirty(): boolean; isImportedClean(): boolean;
+  isImportedFromModel(): boolean; isImportedSafe(): boolean;
+  get vknTckn(): string; getUuid(): string; setUuid(uuid: string): this;
+  addItem<T extends { export(): Record<string, unknown> }>(...items: T[]): this;
+  getItems(toExport?: boolean): Array<any>;
+  mapItems(mapper: (model: this, item: any, index: number) => any): this;
+  getTaxes(): TaxLine[]; setNote(note: string): this;
+  toArray(): Record<string, unknown>; export(): Record<string, unknown>;
+  each(callback: (value: unknown, key: string, model: this) => void): this;
+  eachWith<T>(data: Iterable<T>, callback: (model: this, value: T, index: number) => void): this;
+  map(callback: (value: unknown, key: string, model: this) => unknown): this;
+  get malHizmetToplamTutari(): number; get odenecekTutar(): number;
+  getPaymentTotal(): number; getTotals(): Record<string, number>;
+}
+```
+
 `SelfEmployedReceiptModel` `brutUcret`, `gvStopajTutari`, `netUcretTutari`, `kdvTutari`, `kdvTevkifatTutari`, `tahsilEdilenKdv`, `odenecekTutar` hesaplayıcılarıyla `getPaymentTotal()` ve `getTotals()` sağlar. `SelfEmployedReceiptItemModel(neIcinAlindigi, brutUcret, kdvOrani, gvStopajOrani = 0, kdvTevkifatOrani = 0)` satır stopaj, net ücret, KDV, tevkifat ve net alınan tutarı hesaplar. KDV oranı `0, 1, 8, 10, 18, 20` dışında ise `InvalidArgumentError`; yöntemleri `static new/import/importFromApi/modelMap`, `prepare`, `getTotals`, `toArray`, `export` ve import durum yardımcılarıdır.
+
+```ts
+class SelfEmployedReceiptItemModel {
+  neIcinAlindigi: string; brutUcret: number; kdvOrani: number;
+  gvStopajOrani: number; kdvTevkifatOrani: number;
+  readonly gvStopajTutari: number; readonly netUcret: number; readonly kdvTutari: number;
+  readonly kdvTevkifatTutari: number; readonly netAlinan: number;
+  constructor(neIcinAlindigi: string, brutUcret: number, kdvOrani: number, gvStopajOrani?: number, kdvTevkifatOrani?: number);
+  static new(input: Record<string, any>): SelfEmployedReceiptItemModel;
+  static import(input: Record<string, any>): SelfEmployedReceiptItemModel;
+  static importFromApi(input: Record<string, any>): SelfEmployedReceiptItemModel;
+  static modelMap(input: Record<string, unknown>): Record<string, unknown>;
+  static get isImported(): boolean; static set isImported(value: boolean);
+  static get isImportedDirty(): boolean; static set isImportedDirty(value: boolean);
+  static get isImportedSafe(): boolean; static set isImportedSafe(value: boolean);
+  isImported(): boolean; isImportedDirty(): boolean; isImportedClean(): boolean;
+  isImportedFromModel(): boolean; isImportedSafe(): boolean;
+  toArray(): Record<string, unknown>; export(): Record<string, unknown>;
+  prepare(parent: SelfEmployedReceiptModel): this;
+  getTotals(): Record<string, number>;
+}
+```
+
+`SelfEmployedReceiptModel`'in üyeleri (ortak makbuz üyeleri dahil):
+
+```ts
+class SelfEmployedReceiptModel {
+  fields: Record<string, unknown>; uuid: string; tarih: string; saat: string;
+  items: Array<{ export(): Record<string, unknown> }>;
+  malHizmetListe: Array<{ export(): Record<string, unknown> }>;
+  constructor(fields?: Record<string, unknown>);
+  static new(fields?: Record<string, unknown>): SelfEmployedReceiptModel;
+  static import(fields: Record<string, unknown>): SelfEmployedReceiptModel;
+  static importFromApi(fields: Record<string, unknown>): SelfEmployedReceiptModel;
+  static modelMap(input: Record<string, unknown>): Record<string, unknown>;
+  static get isImported(): boolean; static set isImported(value: boolean);
+  static get isImportedDirty(): boolean; static set isImportedDirty(value: boolean);
+  static get isImportedSafe(): boolean; static set isImportedSafe(value: boolean);
+  isImported(): boolean; isImportedDirty(): boolean; isImportedClean(): boolean;
+  isImportedFromModel(): boolean; isImportedSafe(): boolean;
+  get vknTckn(): string; getUuid(): string; setUuid(uuid: string): this;
+  addItem<T extends { export(): Record<string, unknown> }>(...items: T[]): this;
+  getItems(toExport?: boolean): Array<any>;
+  mapItems(mapper: (model: this, item: any, index: number) => any): this;
+  getTaxes(): TaxLine[]; setNote(note: string): this;
+  toArray(): Record<string, unknown>; export(): Record<string, unknown>;
+  each(callback: (value: unknown, key: string, model: this) => void): this;
+  eachWith<T>(data: Iterable<T>, callback: (model: this, value: T, index: number) => void): this;
+  map(callback: (value: unknown, key: string, model: this) => unknown): this;
+  get brutUcret(): number; get gvStopajTutari(): number; get netUcretTutari(): number;
+  get kdvTutari(): number; get kdvTevkifatTutari(): number; get tahsilEdilenKdv(): number;
+  get odenecekTutar(): number; getPaymentTotal(): number;
+  getTotals(): Record<string, number>;
+}
+```
 
 ### `UserDataModel`
 
 `new UserDataModel(fields = {})` profil alanlarını sarmalar. `static new(input = {})`, `static import(input)`, `static importFromApi(input)` ve `static modelMap(input)` alanları oluşturur/kopyalar. `toArray()` ve `export()` profil alanlarının sığ kopyasını verir; `each(callback)`, `eachWith(data, callback)`, `map(callback)` alanlar üzerinde çalışır. `map()` içe aktarılmış modeli dirty işaretler. `isImported()`, `isImportedDirty()`, `isImportedClean()`, `isImportedFromModel()`, `isImportedSafe()` örnek durumu; statik `isImported`, `isImportedDirty`, `isImportedSafe` erişimcileri sınıf bayraklarını verir. Profil güncelleme için model `Gib.updateUserData()`'ya verilebilir.
 
+```ts
+class UserDataModel {
+  fields: Record<string, unknown>;
+  constructor(fields?: Record<string, unknown>);
+  static new(input?: Record<string, unknown>): UserDataModel;
+  static import(input: Record<string, unknown>): UserDataModel;
+  static importFromApi(input: Record<string, unknown>): UserDataModel;
+  static modelMap(input: Record<string, unknown>): Record<string, unknown>;
+  static get isImported(): boolean; static set isImported(value: boolean);
+  static get isImportedDirty(): boolean; static set isImportedDirty(value: boolean);
+  static get isImportedSafe(): boolean; static set isImportedSafe(value: boolean);
+  isImported(): boolean; isImportedDirty(): boolean; isImportedClean(): boolean;
+  isImportedFromModel(): boolean; isImportedSafe(): boolean;
+  toArray(): Record<string, unknown>; export(): Record<string, unknown>;
+  each(callback: (value: unknown, key: string, model: this) => void): this;
+  eachWith<T>(data: Iterable<T>, callback: (model: this, value: T, index: number) => void): this;
+  map(callback: (value: unknown, key: string, model: this) => unknown): this;
+}
+```
+
 ### Enum ve yardımcı türler
 
 Paket kökünden `TaxLine`, `DraftModel`, `FetchLike`, `TaxCodeInfo` türleri de dışa aktarılır. `TaxLine` alanları `{ tax: string; rate: number; amount: number; vat: number }`; `TaxCodeInfo` alanları `{ rate: number; name: string }` şeklindedir. `DraftModel`, `uuid`, `vknTckn`, `tarih`, `saat`, dışa aktarılabilir `malHizmetListe` ve `export()` taşıyan belge modelinin en küçük sözleşmesidir.
+
+```ts
+type TaxLine = { tax: string; rate: number; amount: number; vat: number };
+type TaxCodeInfo = { rate: number; name: string };
+type FetchLike = typeof fetch;
+interface DraftModel {
+  uuid: string; vknTckn: string; tarih: string; saat: string;
+  malHizmetListe: Array<{ export(): Record<string, unknown> }>;
+  export(): Record<string, unknown>;
+}
+```
 
 | Dışa aktarım | Kullanım |
 | --- | --- |
@@ -659,6 +1006,110 @@ Paket kökünden `TaxLine`, `DraftModel`, `FetchLike`, `TaxCodeInfo` türleri de
 | `getTaxRate(tax, code): number \| false` | Vergi/kod için tanımlı oranı verir; yoksa `false`. |
 | `invoiceTypeReasons(type): Record<number, string>` | `OzelMatrah` için neden kodları ve etiketleri; diğer türlerde boş nesne. |
 | `isStoppageTax(tax)`, `isWithholdingTax(tax)`, `hasVat(tax)` | Vergi kodunun stopaj, tevkifat veya KDV hesaplamasına katılma sınıfını boolean olarak bildirir. Parametre `Tax \| string`. |
+
+<a id="gib-yanit-alanlari"></a>
+### GİB yanıt alanları
+
+Bu istemci ham portal belgelerinin tüm alanlarını sabit bir TypeScript şemasına dönüştürmez. Çoğu yöntemde HTTP JSON zarfındaki `data` alanını doğrudan döndürür; `Record<string, unknown>`, `any[]` ve `unknown` dönüşleri portalın açık uçlu kayıtlarını yansıtır. Aşağıdaki tablolar yalnız kaynak kodunun okuduğu/denetlediği alanları ve test fixture'larında görülen örnekleri ayırır. Fixture alanları portalın her hesapta veya belge türünde bu alanları döndüreceğinin garantisi değildir.
+
+#### Giriş, profil ve basit sonuçlar
+
+| Yöntem | Kaynaktaki yanıt kullanımı | Şema durumu |
+| --- | --- | --- |
+| `login()` | JSON body'sinin üst düzey `token` alanı boş olmayan `string` olmalı; token yoksa `ApiError`. Diğer login alanları kamuya verilmez. | Kaynakta `token` doğrulanır; testlerde `token` fixture'ı görülür. |
+| `getTestCredentials()` | Üst düzey `userid` yoksa `ApiError`; public dönüş `{ username: userid, password: '1' }`. | `userid` kaynakta okunur; test credential fixture'ı bu depoda yoktur. |
+| `getPhoneNumber()` | `data.telefon` `string` olarak döndürülür; yoksa `null`. | Kod yalnız bu yolu okur; telefon yanıt alanlarının geri kalanı tanımlı değildir. |
+| `getUserData()` | `data` olduğu gibi döner, yoksa `{}`. | Profil alanları için kaynakta zorunlu/opsiyonel bir anahtar listesi veya alan doğrulaması yoktur. |
+| `getRecipientData(id)` | `data` olduğu gibi döner, yoksa `{}`. | Sicil/MERNİS alıcı alanları burada şemalaştırılmaz; kaynak alanları doğrulamaz. |
+| `updateUserData(user)` | Dönüş `Boolean(data)`; `data` nesnesinin alanları geri döndürülmez. | Başarının boolean'a çevrilmesi dışında kayıt biçimi doğrulanmaz. Gönderilen alanlar model/payload içeriğidir. |
+| `startSmsVerification()` | `data.oid` döner; yoksa `null`. | Kaynak `oid` haricinde sonuç alanı okumaz. |
+| `completeSmsVerification()` | `data.sonuc` yalnız `1` veya `'1'` olduğunda `true`; diğer değerler, boş/olmayan `data` için `false`. `rowCount()` başarıda belge sayısı, değilse `0`. | Bu başarı değerleri PR 103 testinde sayı/string/başarısız/boş yanıtlarla doğrulanmıştır. |
+| `logout()` | Gövdeyi kullanıcıya döndürmez. Portal JSON hata zarfıysa hata fırlatır; her durumda yerel oturum temizlenir. | Başarı gövdesinin alanları kullanılmaz. |
+
+Profil ve alıcı sorgularındaki nesneler açık uçludur. Alan okumadan önce `unknown` değeri daraltın; bir fixture'da görülen profili/alıcıyı başka bir hesapta aynı şekle sahip varsaymayın.
+
+#### Belge ayrıntısı, HTML, indirme ve liste yanıtları
+
+| Yöntem | Kaynağın garanti ettiği dönüş kontrolü | Alan kullanımı |
+| --- | --- | --- |
+| `getDocument(uuid)` | `data` boş olmayan, dizi olmayan bir nesne olmalı; nesne aynen döner. Aksi halde `ApiError`. | Belge alanları açık uçlu. Test fixture'larında fatura yanıtında `faturaUuid`, müstahsil yanıtında `uuid` görülür; bu alanlar tüm belgeler için zorunlu ilan edilmez. Faturada ilk ekran okuma hatasında eski ekran denenir. |
+| `getLastDocument(...)` | Liste özeti `ettn` taşıyorsa karşılık gelen `getDocument()` nesnesi; eşleşme yoksa `{}`. | Tam dönüş biçimi seçilen detay yöntemine bağlıdır. |
+| `getHtml(uuid, signed?)` | `data` olduğu gibi `unknown` olarak döner. | HTML metni/nesnesi portal cevabına bağlıdır; kaynak alan/biçim doğrulamaz. |
+| `getDownloadURL()` | Token, ETTN, imza durumu ve belge tipiyle URL döner; belge alanı değildir. | URL token içerir; gizli tutulmalıdır. |
+| `saveToDisk()` | JSON beklemez; HTTP yanıt gövdesini dosyaya yazar ve yolu döndürür. | İndirilen ZIP içindeki alanlar bu API'nin tip sözleşmesinde açılmaz. |
+| `getAll()` | `data` dizi, her eleman nesne olmalı. Giden özetlerin her biri için `ettn`, `faturaUuid` veya `uuid` içinden geçerli UUID aranır. | Satırlar aynen korunur; alan listesi sabitlenmez. Aynı aralıkta yinelenen/geçersiz ETTN hata; aralıklar arasında aynı ETTN tekilleştirilir. |
+| `getAllIssuedToMe()` | `data` dizi, her eleman nesne olmalı; sonra satırlar aynen filtreleme/projeksiyona gider. | Giden fatura listesindeki gibi zorunlu ID/alan doğrulaması yoktur. |
+| `getRequests()` | `data` dizi, her eleman nesne olmalı; satırlar aynen döner. | Talep kaydının ortak alanları kaynakta doğrulanmaz; liste filtre zinciri uygulanmaz. |
+
+Listeleme filtreleri kaynakta şu alan adlarını okur: `onayDurumu`, `belgeTuru`, `aliciUnvanAdSoyad`, `aliciVknTckn`, `belgeNumarasi`, `ettn`. Kayıtta alan yoksa filtre eşleşmez. `rowCount()` yerel filtre sonrası, limit/ofset ve `selectColumn()` projeksiyonu öncesi satır sayısıdır. `selectColumn('ettn')` diğer alanları kaldırıp `string[]` benzeri bir görünüm üretir; `selectColumn('ettn', 'belgeNumarasi')` satırlardaki anahtar/değerlerden nesne üretir. Bu projeksiyonlar yeni bir schema doğrulaması yapmaz.
+
+`deleteDraft()`, `cancellationRequest()` ve `objectionRequest()` portal `data` alanını metne çevirir. Silme ayrıca bu metindeki ilk sayısal parçayı `rowCount()` için kullanır; bunların hiçbiri yapılandırılmış bir belge nesnesi değildir. `cancellationRequest()` ve `objectionRequest()` yanıt metninin formatı kaynakta doğrulanmaz.
+
+#### Taslak yanıtı ve ETTN korelasyon alanları
+
+`createDraft()`'ın public dönüşü yalnız `boolean`'dır; ham `data` kaydı verilmez. Yeni belge için kaynak `data` içinde şu başarı/kimlik biçimlerini tanır:
+
+- Metin yanıtı, küçük harfe çevrildiğinde `başarıyla` içeriyorsa başarı sinyalidir.
+- Nesne yanıtında varsa `success` yalnız `true`, `sonuc` yalnız `true`, `1` veya `'1'` kabul edilir. Nesne `ettn`, `faturaUuid` veya `uuid` kimliklerinden birini taşıyabilir; sağlanan kimlikler geçerli UUID ve birbiriyle aynı olmalıdır. Tek başına bir UUID metni de tanınır.
+- İlk, filtresiz ön kontrol snapshot'ında mevcut kayıt kimliği `ettn ?? faturaUuid ?? uuid` ile alınır; olası aday satırdaki `belgeTuru` yoksa kabul edilir, varsa istemcinin seçtiği `DocumentType` ile eşleşmelidir. Snapshot ID'leri yeni oluşturma adaylarından çıkarılır.
+- Detay eşleştirmesinde kimlik alanları `ettn`, `faturaUuid`, `uuid`; zorunlu karşılaştırma alanları `vknTckn`, belge tipine göre `faturaTarihi`/`tarih`, toplam için `odenecekTutar`/serbest meslekte `netAlinanToplam`'dır. İstek bunları verdiyse `saat`, `paraBirimi`, `faturaTipi`, `siparisNumarasi`, `not`, `aciklama` da karşılaştırılır.
+- Satır tabloları fatura için `malHizmetTable`, müstahsil için `mustahsilTable`, serbest meslek için `serbestTable` adını alır. Eşleştirici satırlarda mevcut alanlardan `malHizmet`, `miktar`, `birim`, `birimFiyat`, `kdvOrani`, `iskontoOrani`, `iskontoTutari` alanlarını karşılaştırır; sunucu yanıtı eksik veya tip dışı alan içeriyorsa eşleşme belirsiz sayılır.
+
+Bu alan listesi oluşturma korelasyonunun denetlediği alt kümedir, tam bir GİB belge şeması değildir. Dönen ETTN önce mevcut kimliklerle çakışmamalı; sonra detay aynı vergi no/tarih/toplam ve verilen ek alanlarla eşleşmelidir. Yanıtta ID yoksa aday özet ve detaylar kontrol edilir, aynı tek aday iki ardışık okumada bulunmadıkça `lastId()`/model UUID boş kalır. Yanıt/alan eşleşmesi belirsizse `DraftCorrelationError`, ön kontrol yazmadan önce başarısızsa `DraftPreflightError` oluşur.
+
+#### Test fixture'larında görülen yanıtlar
+
+Aşağıdaki alan adları depo testlerinin **fixture'larında gözlemlenmiştir**; GİB'in eksiksiz veya her hesapta döndürdüğü alan kataloğu değildir:
+
+| Fixture | Gözlemlenen alanlar | Testin doğruladığı |
+| --- | --- | --- |
+| Belge özeti | `ettn`, `belgeTuru`, `aliciUnvanAdSoyad`; draft örneğinde `aliciVknTckn`, `belgeTarihi` | ETTN ile tekilleştirme ve alıcı adı filtresi; draft listesinde korelasyonun `ettn` alması. Adres/telefon veya tam özet schema'sı doğrulanmaz. |
+| Fatura detayı | `vknTckn`, `faturaTarihi`, `saat`, `odenecekTutar`, `paraBirimi`, `malHizmetTable`; satırda `malHizmet`, `miktar`, `birim`, `birimFiyat`, `kdvOrani` | Örnek yeni taslağın aynı detay ile korelasyonu. Ek fatura alanlarının tümü doğrulanmaz. |
+| Detay kimliği | `faturaUuid` (fatura) veya `uuid` (müstahsil) | Detay yönteminin `data` nesnesini aynen döndürmesi ve belge tipi route seçimi. |
+| SMS sonucu | `sonuc: '1'`, `sonuc: 1`, `sonuc: '0'`, boş nesne veya `null` | Yalnız sayı/string `1` başarıdır; SMS yazması yeniden gönderilmez. |
+| Hata fixture'ı | üst düzey `error`, `messages[{ type, text }]`; ayrıca `data.hata` | Oturum süresi dolma tanıması ve eski fatura ekranına okuma fallback'i. Tüm portal hata yanıtlarının bu biçimde olduğu iddia edilmez. |
+
+Örnekleri bir istemciyle sahte `fetch` yanıtı olarak kurarken sınırdaki JSON zarfını ve public dönüşün `data`'yı nasıl açtığını göz önünde bulundurun:
+
+```ts
+const summaryFixture = {
+  data: [{ ettn: '11111111-1111-4111-8111-111111111111', belgeTuru: 'FATURA', aliciUnvanAdSoyad: 'Ada Yılmaz' }],
+};
+const detailFixture = {
+  data: {
+    faturaUuid: '11111111-1111-4111-8111-111111111111',
+    vknTckn: '11111111111', faturaTarihi: '11/12/2026', saat: '12:30:00',
+    odenecekTutar: '120,00', paraBirimi: 'TRY',
+    malHizmetTable: [{ malHizmet: 'Kalem', miktar: 1, birim: 'C62', birimFiyat: 100, kdvOrani: 20 }],
+  },
+};
+// Gib.getDocument() detailFixture.data nesnesini döndürür, dıştaki { data } zarfını değil.
+```
+
+#### Açık uçlu kayıtları güvenle inceleme
+
+`Record<string, unknown>` içindeki alanları `typeof` ile daraltın. Alan yoksa veya tip beklenenden farklıysa varsayılan kullanın; örnek fixture'daki alanları zorunlu saymayın.
+
+```ts
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function readString(record: Record<string, unknown>, key: string): string | undefined {
+  const value = record[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+const rawDetail = await gib.getDocument(ettn);
+const detail = asRecord(rawDetail);
+const returnedId = detail && (
+  readString(detail, 'ettn') ?? readString(detail, 'faturaUuid') ?? readString(detail, 'uuid')
+);
+```
+
+Schema bilinmiyorsa ham kaydı aynen saklayabilir ve yalnız uygulamanızın ihtiyaç duyduğu alanları daraltabilirsiniz. `getUserData()`/`getRecipientData()` alan listeleri ve `getHtml()` içeriği için depoda fixture veya doğrulama yoktur; bu nedenle örnek alanlar eklenmemiştir.
 
 ### Hata sınıfları
 
@@ -672,6 +1123,24 @@ Paket kökünden `TaxLine`, `DraftModel`, `FetchLike`, `TaxCodeInfo` türleri de
 | `InvalidFormatError` | Tarih, GTİP ya da belge alanının biçimi geçersiz. |
 | `DraftPreflightError` | Yeni taslak ön koşulu/portal snapshot'ı başarısız oldu; taslak yazma isteği henüz gönderilmedi. |
 | `DraftCorrelationError` | Yeni taslak isteği gönderilmiş olabilir ancak oluşan ETTN güvenle eşleştirilemedi. Portalı inceleyip sonucu çözmeden yeniden göndermeyin. |
+
+Hata sınıflarının ortak herkese açık yapısı:
+
+```ts
+class FaturaError extends Error {
+  readonly request?: unknown;
+  readonly response?: unknown;
+  readonly status?: number;
+  constructor(message: string, request?: unknown, response?: unknown, status?: number);
+}
+class ApiError extends FaturaError {}
+class BadResponseError extends FaturaError {}
+class SessionExpiredError extends ApiError {}
+class InvalidArgumentError extends FaturaError {}
+class InvalidFormatError extends FaturaError {}
+class DraftPreflightError extends FaturaError {}
+class DraftCorrelationError extends FaturaError {}
+```
 
 <a id="hata-ve-guvenli-islem-davranisi"></a>
 ## Hata ve güvenli işlem davranışı
