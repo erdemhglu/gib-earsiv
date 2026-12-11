@@ -1,0 +1,15 @@
+/node_modules/
+/dist/
+/*.tgz
+
+# Local environment files
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# npm debug logs
+npm-debug.log*
+
+# Generated Pages source (docs/build.mjs default destination)
+/.pages-source/
