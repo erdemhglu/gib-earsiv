@@ -9,27 +9,21 @@ Bu paket resmî bir GİB ürünü değildir. Portal protokolü değişebilir. Ot
 - [Yaygın iş akışları](#yaygin-is-akislari)
 - [API başvurusu](#api-basvurusu)
 - [Model ve vergi referansı](#model-ve-vergi-referansi)
+- [Tam API ve model yöntemleri](#tam-api-ve-model-yontemleri)
 - [Hata ve güvenli işlem davranışı](#hata-ve-guvenli-islem-davranisi)
-- [Test, build ve yerel paket](#test-build-ve-yerel-paket)
-- [GitHub Pages](#github-pages)
 
 <a id="kurulum"></a>
 ## Kurulum
 
-Paket npm kayıt defterinde yayımlandıktan sonra uygulamanıza ekleyin:
+Uygulamanızda tercih ettiğiniz paket yöneticisinin komutunu kullanın:
 
 ```sh
 npm install gib-earsiv
+# Yarn
+yarn add gib-earsiv
+# Bun
+bun add gib-earsiv
 ```
-
-Bu kaynak çalışma kopyasında yayınlanmış bir sürüme güvenmek yerine yerel tarball oluşturup kurabilirsiniz:
-
-```sh
-npm pack
-npm install ./gib-earsiv-1.0.0.tgz
-```
-
-`npm pack` çıktısındaki tarball adını kullanın; sürüm değişirse dosya adı da değişir. Tarball yalnızca `dist/`, bu README, lisans ve paket manifestini içerir.
 
 Paket yalnızca ESM dışa aktarır. TypeScript/JavaScript'i Node.js sunucu kodunda kullanın; CommonJS `require()` veya tarayıcı import'u desteklenmez.
 
@@ -269,6 +263,98 @@ const savedPath = await gib.saveToDisk(ettn, './downloads', ettn);
 
 `saveToDisk()` sunucunun yerel dosya sistemine `.zip` dosyası yazar ve oluşan dosyanın yolunu döndürür. Bu metot için sunucu sürecinin hedef dizine yazma izni olmalıdır. `getDownloadURL()` URL üretir; dosya indirme isteğini `saveToDisk()` yapar.
 
+### Profil ve alıcı sorgusu
+
+Profil okuma, güncelleme ve VKN/TCKN ile alıcı sorgusu aynı `Gib` örneği üzerinden yapılabilir. Profil güncellemesi bir yazma işlemidir ve otomatik tekrarlanmaz.
+
+```ts
+import { Gib, UserDataModel } from 'gib-earsiv';
+
+const gib = new Gib().setCredentials(process.env.GIB_USER ?? '', process.env.GIB_PASSWORD ?? '');
+try {
+  await gib.login();
+  const profile = new UserDataModel(await gib.getUserData());
+  const recipient = await gib.getRecipientData('1234567890');
+  console.log(profile.toArray(), recipient);
+
+  profile.fields.telefon = '+90...'; // Sadece portalın kabul ettiği alanı değiştirin.
+  const saved = await gib.updateUserData(profile);
+  if (!saved) throw new Error('Profil portal tarafından kaydedilmedi.');
+} finally {
+  await gib.logout();
+}
+```
+
+### Serbest meslek makbuzu taslağı
+
+Serbest meslek belgesi için istemciye `DocumentType.SelfEmployedReceipt` verin. Bu akışın satır alanları müstahsil makbuzundan farklıdır.
+
+```ts
+import {
+  DocumentType, Gib, SelfEmployedReceiptItemModel, SelfEmployedReceiptModel,
+} from 'gib-earsiv';
+
+const gib = new Gib({ documentType: DocumentType.SelfEmployedReceipt });
+gib.setCredentials(process.env.GIB_USER ?? '', process.env.GIB_PASSWORD ?? '');
+try {
+  await gib.login();
+  const receipt = new SelfEmployedReceiptModel({ vknTckn: '1234567890', aliciAdi: 'Ada' });
+  receipt.addItem(new SelfEmployedReceiptItemModel('Danışmanlık', 1000, 20, 20));
+  await gib.createDraft(receipt);
+  const ettn = gib.lastId();
+  if (!ettn) throw new Error('Makbuz ETTN değeri güvenle çözülemedi.');
+} finally {
+  await gib.logout();
+}
+```
+
+`ProducerReceiptModel`/`ProducerReceiptItemModel` için önceki makbuz örneğini kullanın; iki makbuz tipi `DocumentType` ile birbirinden ayrılır. Her iki makbuz da `createDraft`, `getDocument`, `getAll`, `getHtml`, `getDownloadURL` ve `saveToDisk` yöntemlerini kullanır. İstemci oluşturulurken seçilen türü imza, silme ve talep işlemlerinde de koruyun.
+
+### Mevcut taslağı güncelleme
+
+Mevcut taslağı alıp portal kimliği ve belge numarası alanlarını koruyarak değişiklik gönderin. `belgeNumarasi` dolu olduğu için `createDraft()` güncelleme yolunu seçer; yeni taslak korelasyon ön kontrolü yapılmaz.
+
+```ts
+const detail = await gib.getDocument(ettn);
+detail.not = 'Güncellenmiş açıklama';
+await gib.createDraft(detail);
+```
+
+İstek hataya uğrarsa aynı güncellemeyi körlemesine tekrarlamayın; önce portal detayını yeniden okuyup değişikliğin uygulanıp uygulanmadığını kontrol edin. Yeni bir belge yaratmak istiyorsanız mevcut UUID veya belge numarasını yeni payload'a taşımayın.
+
+### Belge listesi, detay, HTML ve indirme
+
+Tüm tarih aralığı çağrıları `GG/AA/YYYY` ister; başlangıç bitişten sonra olamaz. İstemci aralığı en fazla yedi günlük tarih farkı olan alt sorgulara böler. Bir alt sorgu başarısız olursa liste metotları kısmi kayıt döndürmez.
+
+```ts
+const page = await gib
+  .onlyInvoice()
+  .onlySigned()
+  .findRecipientId('1234567890')
+  .sortDesc()
+  .setLimit(20, 0)
+  .getAll('01/01/2026', '31/01/2026');
+console.log(gib.rowCount(), page);
+
+const incoming = await gib.getAllIssuedToMe('01/01/2026', '31/01/2026');
+const requests = await gib.getRequests('01/01/2026', '31/01/2026');
+```
+
+`getAll()` giden belgeleri, `getAllIssuedToMe()` gelen belgeleri, `getRequests()` gelen iptal/itiraz taleplerini listeler. Özet satırından `ettn` alın ve `getDocument(ettn)` ile ayrıntıya geçin. `getHtml(ettn, true)` imzalı, `getHtml(ettn, false)` imzasız görünümü ister. `getDownloadURL()` indirme URL'si oluşturur; `saveToDisk()` ZIP dosyasını sunucuya yazar. URL token içerdiğinden dışarı açmayın. Bunlar da belge tipi seçilmiş aynı istemciyle çalışır.
+
+### SMS onayını aynı sunucu oturumunda tamamlama
+
+SMS kodu kullanıcıya ulaştıktan sonra iki ayrı uygulama isteği arasında GİB çerezlerini korumak için `Gib` örneğini sunucu tarafı oturumunuzla ilişkilendirin. Yeni örnekte aynı token olması aynı SMS işlemini sürdürmek için tek başına yeterli değildir.
+
+```ts
+const operationId = await gib.startSmsVerification();
+if (!operationId) throw new Error('SMS işlemi başlatılamadı.');
+// Kodu güvenli kanal üzerinden alın ve aynı gib örneğiyle devam edin.
+const ok = await gib.completeSmsVerification(code, operationId, [ettn]);
+```
+
+GİB oturumu yenilenir veya süreç örneği kaybolursa yeniden SMS/işlem başlatıp durumu kullanıcıya göre çözün; bir onay yazma isteğini otomatik yeniden göndermeyin.
+
 <a id="api-basvurusu"></a>
 ## API başvurusu
 
@@ -395,6 +481,198 @@ Makbuz modellerinde `addItem()`, `getItems(toExport?)`, `mapItems()`, `getTaxes(
 
 `Tax` kodları: `BankaMuameleleri=0021`, `KKDFKesintisi=0061`, `OTV1Liste=0071`, `OTV2Liste=9077`, `OTV3Liste=0073`, `OTV4Liste=0074`, `OTV3AListe=0075`, `OTV3BListe=0076`, `OTV3CListe=0077`, `Damga=1047`, `Damga5035=1048`, `OzelIletisim=4080`, `OzelIletisim5035=4081`, `KDVTevkifat=9015`, `BSMV4961=9021`, `BorsaTescil=8001`, `EnerjiFonu=8002`, `ElkHavagazTuketim=4071`, `TRTPayi=8004`, `ElkTuketim=8005`, `TKKullanim=8006`, `TKRuhsat=8007`, `CevreTemizlik=8008`, `GVStopaj=0003`, `KVStopaj=0011`, `MeraFonu=9040`, `OTV1ListeTevkifat=4171`, `BelOdHalRusum=9944`, `Konaklama=0059`, `SGKPrim=SGK_PRIM`.
 
+<a id="tam-api-ve-model-yontemleri"></a>
+## Tam API ve model yöntemleri
+
+Bu bölüm paket kökünden dışa aktarılan sınıfların tüm genel yöntemlerini gruplar. İmzalar TypeScript bildirimleriyle eşleşir; `this` döndüren yöntemler zincirleme kullanıma uygundur. Tarih alanları `GG/AA/YYYY`, saat alanları `HH:mm:ss` biçimindedir. Portal yanıtları GİB alan adlarıyla döner; liste ve profil türleri bilinmeyen portal alanlarını korumak için `Record<string, unknown>` kullanır.
+
+### `Gib` / `GibClient`
+
+`Gib` ve `GibClient` aynı sınıfın adlarıdır. Örnek başına ayrı token/çerez/kimlik bilgisi tutar. `documentType` seçimi belge oluşturma, silme, indirme ve liste filtrelerini etkiler; fatura varsayılandır.
+
+| İmza | Dönüş ve davranış |
+| --- | --- |
+| `new Gib(options?: { fetch?: FetchLike; documentType?: DocumentType; testMode?: boolean } \| DocumentType)` | İstemci kurar. `fetch` varsayılan olarak Node.js global `fetch`; `documentType` varsayılan olarak `Invoice`; `testMode` varsayılan olarak `false`. Tek başına enum da verilebilir. |
+| `getGateway(path: 'esign' \| 'login' \| 'dispatch' \| 'download'): string` | Seçili portalın ilgili uç nokta URL'sini verir. Portalın ham komutlarını doğrudan çağırmak yerine yüksek seviye yöntemleri kullanın. |
+| `setTestMode(): this`, `testMode(): this` | Bundan sonraki isteklerde test portalını kullanır; ikincisi geriye dönük ad takma adıdır. Test hesabı/yetkisi gerekebilir. Oturum açmadan önce çağırın. |
+| `setCredentials(username: string \| null = null, password: string \| null = null): this` | Kimlik bilgilerini bu örneğin belleğinde tutar; `null` veya boş değer temizler. |
+| `getCredentials(): { username: string \| null; password: string \| null }` | Saklanan bilgileri döndürür; boş değer `null` olur. Parolayı loglamayın veya istemciye döndürmeyin. |
+| `setToken(token: string \| null = null): this` | Hazır token ayarlar. Öncekinden farklı token verilirse bu örneğin çerezleri ve hazır oturum işareti silinir. |
+| `getToken(): string` | Bellekteki token'ı döndürür; token yoksa boş dize verir. |
+| `getTestCredentials(): Promise<{ username: string; password: '1' }>` | Test portalından kullanılabilir test hesabı ister. Hesap yoksa `ApiError` fırlatır. |
+| `setTestCredentials(username?: string, password?: string): Promise<this>` | Test portalını seçer. İki değer de verilmişse onları, aksi halde yeni test hesabı isteğini kullanır. |
+| `login(username?: string, password?: string): Promise<this>` | İki isteğe bağlı argüman birlikte truthy ise kimlik bilgilerini günceller, eski çerezleri temizler ve giriş yapar. Token/çerezleri bu örneğe yazar. Başarısız giriş yerel oturum verisini temizleyip hata fırlatır. |
+| `logout(): Promise<boolean>` | Portal çıkış isteği gönderir. Yanıt başarılıysa `true`; istek hata verirse hata fırlatır. Her durumda yerel token, kimlik bilgileri ve çerezleri temizler. |
+| `setParams(command: string \| [string, string], payload: Record<string, unknown> = {}): Record<string, string>` | Düşük seviyeli portal komut zarfını (`callid`, `token`, `cmd`, `pageName`, JSON `jp`) üretir. Genel uygulama kodunda gerekmez. |
+
+#### Oturum, profil ve alıcı sorguları
+
+| İmza | Dönüş ve davranış |
+| --- | --- |
+| `getPhoneNumber(): Promise<string \| null>` | Hesaptaki telefon numarasını sorgular; değer yoksa `null`. |
+| `getUserData(): Promise<Record<string, unknown>>` | GİB hesap profilini getirir; eksik veri boş nesne olur. |
+| `updateUserData(user: UserDataModel \| Record<string, unknown>): Promise<boolean>` | Profil alanlarını kaydeder. Model verilirse `export()` sonucu kullanılır. Bu yazma isteği otomatik tekrarlanmaz. |
+| `getRecipientData(id: string): Promise<Record<string, unknown>>` | VKN/TCKN ile alıcı sicil/MERNİS bilgisini sorgular; veri yoksa boş nesne döner. |
+
+#### Taslak, imza, belge ve talep yöntemleri
+
+| İmza | Dönüş ve davranış |
+| --- | --- |
+| `createDraft(model: DraftModel \| Record<string, unknown>): Promise<boolean>` | Seçili belge tipinde yeni taslak oluşturur veya `belgeNumarasi` doluysa güncelleme gönderir. Başarı `true`; yeni taslağın ETTN'si yalnızca korelasyon güvenliyse `lastId()` ve model UUID alanında bulunur. Yeni taslak için ön kontrol vergi no, tarih, saat, toplam ve en az bir satır ister. `DraftPreflightError` yazma gönderilmedi demektir; `DraftCorrelationError` gönderilmiş olabilecek isteğin ETTN'si çözülemedi demektir. |
+| `deleteDraft(documents: string[], reason = 'Hatalı İşlem'): Promise<boolean>` | UUID listesindeki taslakları silme isteği gönderir. Her UUID önceden doğrulanır; `rowCount()` yanıttan çıkarılan etkilenen satır sayısını verir. Yazma otomatik tekrarlanmaz. |
+| `startSmsVerification(): Promise<string \| null>` | Hesaptaki doğrulanmış telefona SMS başlatır ve portal işlem kimliğini (`oid`) döndürür. Telefon/`oid` yoksa `null`. |
+| `completeSmsVerification(code: string, operationId: string, documents: string[]): Promise<boolean>` | Aynı örnek/oturum ve `startSmsVerification()` sonucundaki `operationId` ile UUID'leri imzalama onayına gönderir. UUID geçersizse `InvalidArgumentError`; onay sonucu başarısızsa `false`. Bu yazma isteği tekrar edilmez. |
+| `getDocument(uuid: string): Promise<Record<string, unknown>>` | Seçili belge tipinin detayını döndürür. Faturada önce temel fatura ekranı, okuma hatasında eski taslak ekranı kullanılır; makbuzlar kendi ekranlarından okunur. UUID hatalıysa `InvalidArgumentError`, portal yanıtı eksik/bozuksa `ApiError`. |
+| `getLastDocument(fromModifier = '-1 year', recipientId?: string): Promise<Record<string, unknown>>` | Bugünden geriye verilen `day(s)`, `month(s)` veya `year(s)` farkı içinde en yeni belgeyi arar; varsayılan bir yıldır. İsteğe bağlı alıcı VKN/TCKN ile daraltır. Eşleşme yoksa boş nesne verir. |
+| `getHtml(uuid: string, signed = true): Promise<unknown>` | Belgenin portal HTML verisini döndürür; `signed=false` imzasız görünümü ister. |
+| `getDownloadURL(uuid: string, signed = true): string` | İmzalı/imzasız belge ZIP indirme URL'si üretir; dosyayı kendisi indirmez. URL token içerdiğinden gizli kabul edin ve loglamayın. |
+| `saveToDisk(uuid: string, dirName = '.', fileName = uuid): Promise<string>` | ZIP yanıtını sunucunun yerel dosya sistemine indirir; dizini oluşturur ve `.zip` uzantılı tam yolu döndürür. UUID hatası, HTTP/ağ hatası veya dosya sistemi hatası fırlatır. |
+| `getAll(startDate: string, endDate: string): Promise<any[]>` | Hesabın düzenlediği belge özetlerini getirir. Tarihler `GG/AA/YYYY` olmalı; tarih aralığı en fazla yedi günlük farkla parçalara ayrılır ve ETTN'ye göre tekilleştirilir. Herhangi bir aralık başarısız olursa kısmi sonuç dönmez. |
+| `getAllIssuedToMe(startDate: string, endDate: string, hourlySearch = 'NONE'): Promise<any[]>` | Hesaba gelen belge özetlerini getirir; portalın `hourlySearchInterval` alanını geçirir ve birleştirilmiş sonuçlara istemci filtrelerini uygular. |
+| `getRequests(startDate: string, endDate: string): Promise<any[]>` | Gelen iptal/itiraz taleplerini döndürür. Tarih aralığı aynı biçim ve parçalara bölme kurallarını kullanır; liste filtre zincirini uygulamaz. |
+| `cancellationRequest(uuid: string, explanation: string): Promise<string>` | Onaylanmış belge için iptal talebi gönderip portal metnini döndürür. Bu bir talep oluşturur; belgenin durumunu doğrudan değiştirdiği varsayılmamalıdır. |
+| `objectionRequest(uuid: string, objectionMethod: string, documentId: string, documentDate: string, explanation: string): Promise<string>` | Belgeye itiraz talebi yollar. `objectionMethod` için `ObjectionMethod` kullanın; referans numarası/tarihi ve açıklama gereklidir. Portal yanıt metnini verir. |
+
+`getAll()`/`getAllIssuedToMe()` tarafından üretilen kayıt türü portalın belge özetidir; ayrıntı gerekiyorsa kayıttaki `ettn` ile `getDocument(ettn)` çağırın. İki listeleme yöntemi de tamamlandığında geçici filtre, limit/ofset ve sütun seçimini temizler. Yön seçimi istemcide kalır.
+
+#### Liste filtreleri ve durum
+
+Bu yöntemlerin hepsi `this` döndürür ve bir sonraki `getAll()` veya `getAllIssuedToMe()` çağrısına uygulanır. Durum filtreleri (`onlySigned`, `onlyUnsigned`, `onlyDeleted`) portalın `onayDurumu` alanını; belge türü filtreleri `belgeTuru` alanını; `find...` yöntemleri ilgili alanlarda Türkçe yerel ayarına duyarsız alt dize aramasını kullanır.
+
+| İmza | Etkisi |
+| --- | --- |
+| `onlySigned(): this`, `onlyUnsigned(): this`, `onlyDeleted(): this` | `Onaylandı`, `Onaylanmadı`, `Silinmiş` durumlarını seçer. |
+| `onlyCurrent(): this` | Kurucuda seçilen `documentType` değerini seçer. |
+| `onlyInvoice(): this`, `onlyProducerReceipt(): this`, `onlySelfEmployedReceipt(): this` | Fatura, müstahsil veya serbest meslek makbuzu türünü seçer. |
+| `findRecipientName(value: string): this` | Alıcı ad/unvanında arar. |
+| `findRecipientId(value: string): this` | Alıcı VKN/TCKN alanında arar. |
+| `findDocumentId(value: string): this` | Belge numarasında arar. |
+| `findEttn(value: string): this` | ETTN alanında arar. |
+| `sortAsc(): this`, `sortDesc(): this` | Portalın mevcut sırasını korur veya birleştirilmiş satırları tersine çevirir; alana göre yeni bir sıralama yapmaz. |
+| `setLimit(limit = 0, offset = 0): this` | Filtrelenmiş satırlara ofset ve üst sınır uygular. `limit=0` üst sınır koymaz. |
+| `selectColumn(column: string, key?: string): this` | Sonuçta tek alan döndürür; `key` varsa `{ [row[key]]: row[column] }` nesnesi üretir. |
+| `mapColumn(data: any[]): any[]` | Bekleyen sütun görünümünü verilen satırlara uygular; sütun seçilmemişse diziyi aynen verir. |
+| `rowCount(): number` | Son listeleme filtrelerinden sonra, limit/ofset öncesindeki satır sayısını verir. |
+| `lastId(): string` | Son güvenli yeni taslak korelasyonunun ETTN'sini verir; eşleşme belirsiz veya başarısızsa boş dize. Taslaktan bağımsız genel “son belge” sorgusu değildir. |
+
+#### Test taşıması
+
+`FetchLike`, `typeof fetch` tür takma adıdır. Testlerde veya özel taşıma entegrasyonunda `new Gib({ fetch })` ile sahte yanıt sağlayın. Aşağıdaki iskelet canlı GİB ağına bağlanmaz:
+
+```ts
+import { Gib } from 'gib-earsiv';
+
+const gib = new Gib({
+  fetch: async (_input, _init) => new Response(JSON.stringify({ data: [] }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  }),
+});
+```
+
+Taşıma işlevi `RequestInfo | URL` ve `RequestInit` uyumlu olmalı ve `Response` döndürmelidir. Yanıt gövdesi JSON bekleyen GİB çağrılarında `{ data: ... }` biçiminde olmalıdır. Bu kanca test içindir; gerçek portal şemasını taklit eden örnek yanıtları üretim sayılmaz.
+
+### Fatura sınıfları
+
+#### `InvoiceItemModel` / `InvoiceItem`
+
+`InvoiceItem`, `InvoiceItemModel`'in kısa adıdır. Kurucu `new InvoiceItem({ malHizmet, miktar, birimFiyat, kdvOrani, ... })` kullanır. Dört alan zorunludur. Varsayılanlar: `birim=Unit.Adet`, `iskontoOrani=0`, `iskontoTipi='İskonto'`, `iskontoNedeni=''`, tevkifat/özel matrah kodları ve tutarları `0`, `gtip=''`. KDV oranları `0, 1, 8, 10, 18, 20`; iskonto tipi `İskonto` veya `Arttırım` olmalıdır, aksi halde `RangeError` oluşur. `fiyat`, iskonto, satır tutarı ve KDV belirtilmemişse hesaplanır.
+
+| Yöntem | Davranış |
+| --- | --- |
+| `static new(input): InvoiceItemModel` | Yeni satır oluşturur; constructor alanları ve doğrulamaları geçerlidir. |
+| `static import(input): InvoiceItemModel` | Portal alanlarını iç modele eşleyerek içe aktarır ve import durumunu işaretler. |
+| `static importFromApi(input): InvoiceItemModel` | API alan adlarını (KDV/diğer vergi sütunları dahil) iç alanlara dönüştürür ve kaynağı API olarak işaretler. |
+| `static modelMap(input): Record<string, unknown>` | Portal `iskontoArttm` alanını model `iskontoTipi` alanına eşler; diğer değerleri korur. |
+| `prepare(parent: InvoiceModel): this` | Fatura tipine göre KDV tevkifat kodunu çözer, özel matrah nedenini/GTİP biçimini denetler; uygun değilse `InvalidArgumentError` veya `InvalidFormatError`. `addItem()` sırasında otomatik çağrılır. |
+| `addTax(tax, rate, amount = 0, vat = 0): this` | Vergi satırı ekler/günceller; parametreler `TaxLine` alanlarıdır. |
+| `addTaxFromArray(taxes): this` | Tek vergi satırı veya satır dizisini ekler. `amount`/`vat` varsayılanı `0`. |
+| `getTaxes(): TaxLine[]` | Vergi satırlarının kopyasını verir. |
+| `totalTaxAmount(filter?): number`, `totalTaxVat(filter?): number` | İsteğe bağlı `(tax, index) => boolean` filtresiyle vergi tutarı/KDV alt toplamını hesaplar. |
+| `getTotals(): Record<string, number>` | `birimFiyat`, `fiyat`, `iskontoTutari`, `malHizmetTutari`, `kdvTutari`, `ozelMatrahTutari` toplam alanlarını verir. |
+| `get subtotal(): number` | İskonto/artırım uygulanmış satır matrahını verir. |
+| `toArray(): Record<string, unknown>`, `export(): Record<string, unknown>` | Sırasıyla model görünümünü veya GİB alanlarına çevrilmiş yazma yükünü verir. |
+| `each(callback): this`, `map(callback): this` | Her alan için callback çalıştırır; `map` callback sonucunu satır alanına yazar. Vergi dizisi `map` tarafından değiştirilmez. |
+| `isImported()`, `isImportedDirty()`, `isImportedClean()`, `isImportedFromModel()`, `isImportedSafe()` | Nesnenin içe aktarma ve değiştirilmişlik durumunu boolean olarak verir. Karşılık gelen statik `isImported`, `isImportedDirty`, `isImportedSafe` erişimcileri model sınıfının durum bayraklarını okur/yazar. |
+
+#### `InvoiceModel` / `Invoice`
+
+`Invoice`, `InvoiceModel`'in kısa adıdır. `new Invoice(vknTckn, fields = {})` kurucusunda `tarih` bugünün yerel `GG/AA/YYYY` biçimi, `saat` yerel saat, `paraBirimi=Currency.TRY`, `hangiTip=Type.eArsivFatura`, `dovizKuru=0`, `faturaTipi=InvoiceType.Satis`, `uuid`/`belgeNumarasi` boş, satırlar ve iade referansları boş başlar. TRY dışı para biriminde sıfır olmayan kur gereklidir; değilse `InvalidArgumentError` oluşur. Başlıkta modelin tanımadığı GİB alanları `fields` içinde korunur.
+
+| Yöntem/özellik | Davranış |
+| --- | --- |
+| `static new(vknTckn, fields = {}): InvoiceModel` | Kurucunun adlandırılmış eşdeğeri. |
+| `static import(data): InvoiceModel` | Model görünümünü içe aktarır ve import durumunu işaretler. |
+| `static importFromApi(data): InvoiceModel` | Portal `faturaUuid`, `faturaTarihi`, `dovzTLkur`, `malHizmetTable` ve benzeri alanları eşleyip alt satırları API'den içe aktarır. |
+| `static modelMap(input): Record<string, unknown>` | Yaygın portal fatura alanlarını model alanlarına ters eşler. |
+| `addItem(...items: InvoiceItemModel[]): this` | Satırları faturaya ekler; her satırda `prepare(fatura)` çağırır. İçe aktarılmış faturayı dirty olarak işaretler. |
+| `getItems(toExport = false)` | Satır modellerinin kopyasını; `true` ise dışa aktarılmış nesneleri verir. |
+| `mapItems(mapper): this` | `(invoice, item, index)` mapper'ıyla satır dizisini dönüştürür. |
+| `getTaxes(): TaxLine[]` | Satırlardaki tüm vergileri birleştirir. |
+| `addReturnItem(...items): this`, `getReturnItems()` | İade faturasında referansları ekler; tür `Iade` değilse ekleme yapılmaz. Getirici dizi kopyası döndürür. |
+| `setNote(note): this` | `fields.not` alanını ayarlar. |
+| `getUuid(): string`, `setUuid(uuid): this` | ETTN okur/yazar. Boş değer temizler; boş olmayan UUID biçimi hatalıysa `InvalidArgumentError`. |
+| `get matrah`, `hesaplananKdv`, `malHizmetToplamTutari`, `toplamIskonto`, `vergilerToplami`, `vergilerDahilToplamTutar`, `odenecekTutar` | Satır ve vergi verilerinden faturanın tutarlarını hesaplar. Tevkifat/stopaj vergi sınıfları ödenecek toplamdan düşülür. |
+| `getPaymentTotal(): number`, `getTotals(): Record<string, number>` | Ödenecek tutarı veya toplu tutar alanlarını döndürür. |
+| `toArray()`, `export()` | Model alanlarını veya GİB'in fatura oluşturma/güncelleme alan adlarını döndürür. `export()` satırları da çevirir. |
+| `each(callback)`, `eachWith(data, callback)`, `map(callback)` | Model alanlarını dolaşır, harici iterable ile eşler veya callback dönüşlerini yazar. `map` içe aktarılmış modeli dirty yapar. |
+| `isImported()`, `isImportedDirty()`, `isImportedClean()`, `isImportedFromModel()`, `isImportedSafe()` | İçeri alma ve değişiklik durumunu bildirir; sınıfta aynı adlı statik boolean erişimcileri de vardır. |
+
+`InvoiceReturnItemModel` kurucusu `new InvoiceReturnItemModel(faturaNo, duzenlenmeTarihi)` GİB fatura numarasını ve tarihi denetler. `static new({ faturaNo, duzenlenmeTarihi } | [faturaNo, duzenlenmeTarihi])` iki giriş biçimini kabul eder; `toArray()` iki alanlı nesne verir.
+
+### Makbuz sınıfları
+
+`ProducerReceiptModel` (müstahsil) ve `SelfEmployedReceiptModel` (serbest meslek), `fields = {}` alan, tarih/saat/UUID ve satır listesi başlatan ortak makbuz modelinin yöntemlerini miras alır. Tarih ve saat belirtilmezse yerel zaman kullanılır. Ortak yöntemler:
+
+| Yöntem | Davranış |
+| --- | --- |
+| `static new(fields = {})`, `static import(fields)`, `static importFromApi(fields)` | Yeni model oluşturur veya iç/API alanlarını içe alıp import durumunu işaretler. Alt sınıf için aynı alt sınıftan nesne döner. |
+| `static modelMap(input)` | Varsayılan olarak alanları değiştirmeden kopyalar. |
+| `get vknTckn(): string` | Başlık alanlarından vergi/kimlik numarasını verir; yoksa boş dize. |
+| `getUuid(): string`, `setUuid(uuid): this` | ETTN okur/yazar; geçersiz UUID için `InvalidArgumentError`. |
+| `addItem(...items): this`, `getItems(toExport = false)`, `mapItems(mapper): this` | Makbuz satırlarını ekler, kopyasını veya dışa aktarımını verir, ya da `(receipt, item, index)` callback'iyle eşler. |
+| `getTaxes(): TaxLine[]` | Satırların desteklediği vergi satırlarını birleştirir. |
+| `setNote(note): this` | Varsayılan `fields.not` alanını ayarlar; serbest meslek makbuzunda `fields.aciklama` kullanılır. |
+| `toArray()`, `export()` | Model görünümü veya GİB'e gönderilen belge tipine özel alanları verir. |
+| `each(callback)`, `eachWith(data, callback)`, `map(callback)` | Alanları dolaşır, iterable'ı callback'le eşler veya alan değerlerini dönüştürür. `map`, import durumunu dirty olarak işaretler. |
+| `isImported()`, `isImportedDirty()`, `isImportedClean()`, `isImportedFromModel()`, `isImportedSafe()` | Import kaynağı/değişiklik durumunu bildirir; sınıfta aynı adlı statik bayrak erişimcileri bulunur. |
+
+`ProducerReceiptModel` ayrıca `malHizmetToplamTutari`, `odenecekTutar`, `getPaymentTotal()` ve `getTotals()` sağlar. Dışa aktarımda `mustahsilTable`/teslim tarihi alanlarını üretir. `ProducerReceiptItemModel(malHizmet, miktar, birim, birimFiyat, gvStopajOrani)` satır tutarı ve stopajı hesaplar; `addTax`, `addTaxFromArray`, `getTaxes`, `totalTaxAmount`, `totalTaxVat`, `getTotals`, `prepare`, `toArray`, `export`, `static new/import/importFromApi/modelMap` yöntemlerini sunar. `prepare(parent)` üst tipe özgü ek doğrulama yapmaz.
+
+`SelfEmployedReceiptModel` `brutUcret`, `gvStopajTutari`, `netUcretTutari`, `kdvTutari`, `kdvTevkifatTutari`, `tahsilEdilenKdv`, `odenecekTutar` hesaplayıcılarıyla `getPaymentTotal()` ve `getTotals()` sağlar. `SelfEmployedReceiptItemModel(neIcinAlindigi, brutUcret, kdvOrani, gvStopajOrani = 0, kdvTevkifatOrani = 0)` satır stopaj, net ücret, KDV, tevkifat ve net alınan tutarı hesaplar. KDV oranı `0, 1, 8, 10, 18, 20` dışında ise `InvalidArgumentError`; yöntemleri `static new/import/importFromApi/modelMap`, `prepare`, `getTotals`, `toArray`, `export` ve import durum yardımcılarıdır.
+
+### `UserDataModel`
+
+`new UserDataModel(fields = {})` profil alanlarını sarmalar. `static new(input = {})`, `static import(input)`, `static importFromApi(input)` ve `static modelMap(input)` alanları oluşturur/kopyalar. `toArray()` ve `export()` profil alanlarının sığ kopyasını verir; `each(callback)`, `eachWith(data, callback)`, `map(callback)` alanlar üzerinde çalışır. `map()` içe aktarılmış modeli dirty işaretler. `isImported()`, `isImportedDirty()`, `isImportedClean()`, `isImportedFromModel()`, `isImportedSafe()` örnek durumu; statik `isImported`, `isImportedDirty`, `isImportedSafe` erişimcileri sınıf bayraklarını verir. Profil güncelleme için model `Gib.updateUserData()`'ya verilebilir.
+
+### Enum ve yardımcı türler
+
+Paket kökünden `TaxLine`, `DraftModel`, `FetchLike`, `TaxCodeInfo` türleri de dışa aktarılır. `TaxLine` alanları `{ tax: string; rate: number; amount: number; vat: number }`; `TaxCodeInfo` alanları `{ rate: number; name: string }` şeklindedir. `DraftModel`, `uuid`, `vknTckn`, `tarih`, `saat`, dışa aktarılabilir `malHizmetListe` ve `export()` taşıyan belge modelinin en küçük sözleşmesidir.
+
+| Dışa aktarım | Kullanım |
+| --- | --- |
+| `DocumentType` | `Invoice`, `ProducerReceipt`, `SelfEmployedReceipt`; istemci belge tipini seçer. |
+| `InvoiceType` | `Satis`, `Iade`, `Tevkifat`, `Istisna`, `OzelMatrah`, `IhracKayitli`, `KonaklamaVergisi`; fatura vergisi/alan doğrulamalarını etkiler. |
+| `Currency`, `Unit`, `Type`, `Tax`, `ObjectionMethod` | GİB para birimi, ölçü, e-Arşiv türü, vergi ve itiraz yöntemi kodları. Enum üye listeleri [Enum ve yardımcı fonksiyonlar](#model-ve-vergi-referansi) bölümündedir. |
+| `invoiceTypeAlias(type)`, `typeAlias(type)`, `currencyAlias(currency)`, `unitAlias(unit)`, `taxAlias(tax)` | Enum kodunu insan tarafından okunur etikete çevirir. Bilinmeyen kod için etiket `undefined` olabilir. |
+| `getTaxCodes(tax): Record<string, TaxCodeInfo>` | KDV tevkifatında kod → `{ rate, name }` tablosunun kopyasını verir; diğer vergi türlerinde boş nesne. |
+| `getTaxRate(tax, code): number \| false` | Vergi/kod için tanımlı oranı verir; yoksa `false`. |
+| `invoiceTypeReasons(type): Record<number, string>` | `OzelMatrah` için neden kodları ve etiketleri; diğer türlerde boş nesne. |
+| `isStoppageTax(tax)`, `isWithholdingTax(tax)`, `hasVat(tax)` | Vergi kodunun stopaj, tevkifat veya KDV hesaplamasına katılma sınıfını boolean olarak bildirir. Parametre `Tax \| string`. |
+
+### Hata sınıfları
+
+| Hata | Ne zaman görülür |
+| --- | --- |
+| `FaturaError` | Ortak taban; `message`, isteğe bağlı `request`, `response`, HTTP `status` alanları bulunur. |
+| `ApiError` | Portal işlem hatası veya beklenmeyen/eksik API verisi. |
+| `SessionExpiredError` | Portal oturum zaman aşımı; `ApiError` alt sınıfıdır. Yalnızca kimlik bilgileri bulunan güvenli okumalar bir kez yeniden giriş yapabilir. |
+| `BadResponseError` | Ağ, timeout, JSON veya HTTP yanıt hatası. Yazma sonucunun belirsiz kalabileceği durumlarda kontrol etmeden tekrarlamayın. |
+| `InvalidArgumentError` | Desteklenmeyen argüman, para birimi kuru veya UUID gibi değer. |
+| `InvalidFormatError` | Tarih, GTİP ya da belge alanının biçimi geçersiz. |
+| `DraftPreflightError` | Yeni taslak ön koşulu/portal snapshot'ı başarısız oldu; taslak yazma isteği henüz gönderilmedi. |
+| `DraftCorrelationError` | Yeni taslak isteği gönderilmiş olabilir ancak oluşan ETTN güvenle eşleştirilemedi. Portalı inceleyip sonucu çözmeden yeniden göndermeyin. |
+
 <a id="hata-ve-guvenli-islem-davranisi"></a>
 ## Hata ve güvenli işlem davranışı
 
@@ -410,41 +688,3 @@ Hata sınıfları `FaturaError`, `ApiError`, `BadResponseError`, `SessionExpired
 | `InvalidArgumentError` / `InvalidFormatError` | UUID, tarih veya model girdisi geçersiz. |
 
 Her `Gib` örneği kendi çerezlerini tutar. Oturum süresi dolarsa sadece okuma işlemi, kullanıcı adı/parola mevcutsa bir kez yeniden giriş yapar. Profil güncelleme, SMS başlatma/onaylama, taslak oluşturma/silme ve iptal/itiraz yazma istekleri otomatik tekrar edilmez. Taslak oluşturma işlemleri aynı makinede ve aynı geçici dizini paylaşan süreçlerde hesap bazında kilitlenir; farklı sunucular veya kullanıcıların portal oturumları bu kilide katılmaz.
-
-<a id="test-build-ve-yerel-paket"></a>
-## Test, build ve yerel paket
-
-Paket Node.js `24.24.0` veya üzerini aynı ana sürümde gerektirir. `package.json`, geliştirme derlemesi için TypeScript `7.0.2` bildirir.
-
-Depoyu klonladıktan sonra:
-
-```sh
-npm install
-npm run typecheck
-npm test
-npm run build
-npm pack --dry-run
-npm pack
-```
-
-`npm test` build alır ve `node --test` ile mock taşıma kullanan testleri çalıştırır. Testler portalın canlı davranışını kanıtlamaz; bu test takımı canlı GİB hesabına bağlanmaz. `npm pack --dry-run` yayınlanacak dosya listesini gösterir. `npm pack` yerel tarball üretir; tek başına npm kayıt defterine yayın yapmaz.
-
-İstemci testlerinde özel `fetch` sağlayın:
-
-```ts
-const gib = new Gib({
-  fetch: async (input, init) => {
-    // Test yanıtı döndürün; gerçek GİB ağına bağlanmayın.
-    return new Response(JSON.stringify({ data: [] }), {
-      headers: { 'content-type': 'application/json' },
-    });
-  },
-});
-```
-
-<a id="github-pages"></a>
-## GitHub Pages
-
-Bu README, dokümantasyon sitesinin içerik kaynağıdır; site üretimi `docs/` içeriği ve Pages workflow'u üzerinden yapılır. Site henüz bu README'den üretilemiyorsa workflow/site yapılandırması tamamlanmadan bir URL'nin çalıştığını varsaymayın. README içi bağlantılar göreli anchor olarak tutulmuştur.
-
-Depo yöneticisi Pages'i etkinleştirmek için GitHub deposunda **Settings → Pages → Build and deployment → Source → GitHub Actions** seçeneğini kullanmalıdır. Sonrasında varsayılan dala yapılan güncellemenin workflow'u tetiklediğini **Actions** sekmesinde doğrulayın. Workflow çalışmıyorsa varsayılan dal, workflow tetikleyicisi ve Pages izinlerini kontrol edin. Yayın URL'si depo sahibi ve depo adına göre GitHub tarafından belirlenir.
