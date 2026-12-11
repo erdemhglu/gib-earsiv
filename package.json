@@ -1,0 +1,36 @@
+{
+  "name": "gib-earsiv",
+  "version": "1.0.0",
+  "description": "GİB e-Arşiv/e-Fatura client for Node.js",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.24.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.30",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "gib-earsiv": "file:gib-earsiv-1.0.0.tgz"
+  }
+}

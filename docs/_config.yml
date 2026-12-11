@@ -1,0 +1,9 @@
+title: "gib-earsiv"
+description: "Node.js için GİB e-Arşiv ve e-Fatura istemcisi"
+markdown: kramdown
+kramdown:
+  input: GFM
+  syntax_highlighter: rouge
+permalink: pretty
+exclude:
+  - build.mjs
